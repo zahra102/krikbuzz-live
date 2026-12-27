@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+coverage/
+*.log
+.DS_Store
+.vscode/
+
+# Database files and backups
+*.db
+*.sqlite
+*.sqlite3
+backups/
+
+# Secrets and certificates
+*.pem
+*.key

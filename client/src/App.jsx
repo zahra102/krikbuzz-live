@@ -113,8 +113,8 @@ function App() {
       <div className="analyst-panel">
         <div className="analyst-intro">
           <div>
-            <span className="eyebrow">POWERED BY LOCAL OLLAMA AI</span>
-            <h3>AI Match Analyst</h3>
+            <span className="eyebrow">LIVE MATCH DATA INSIGHTS</span>
+            <h3>Match Analyst</h3>
             <p>On-demand insights based on the match scorecard and recent deliveries.</p>
           </div>
           <button className="analyse-button" onClick={generateAnalysis} disabled={analysisLoading}>
@@ -158,7 +158,7 @@ function App() {
                 <div><span className="eyebrow">MOMENTUM</span><p>{analysis.momentum}</p></div>
               </article>
             </div>
-            <p className="analysis-disclaimer">AI-generated observations from the available match data. Refresh as the innings progresses.</p>
+            <p className="analysis-disclaimer">Automatically generated observations from verified match statistics. Refresh as the innings progresses.</p>
             {Array.isArray(analysis.highlights) && analysis.highlights.length > 0 && (
               <section className="analysis-highlights">
                 <div className="stats-section-heading">
@@ -166,7 +166,7 @@ function App() {
                     <span className="eyebrow">KEY MOMENTS</span>
                     <h4>Three innings highlights</h4>
                   </div>
-                  <span>AI match summary</span>
+                  <span>Statistical match summary</span>
                 </div>
 
                 <div className="highlights-list">
@@ -188,7 +188,7 @@ function App() {
           <div className="analysis-empty">
             <div className="analysis-empty-icon">✦</div>
             <strong>Your match analysis is ready when you are.</strong>
-            <p>Select Generate analysis to ask the local AI model to review the current innings.</p>
+            <p>Select Generate analysis to review the latest scorecard and delivery statistics.</p>
           </div>
         )}
       </div>
@@ -1741,4 +1741,5 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 `;
 
 export default App;
+
 

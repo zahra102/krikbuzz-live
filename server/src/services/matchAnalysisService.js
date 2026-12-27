@@ -1,275 +1,105 @@
-import { openai, AI_MODEL } from "../config/openai.js";
 
-function generateHighlights({
-  topBatters,
-  bestBowlers,
-  recentSummary,
-  scorecard
-}) {
-  const highlights = [];
-
-  // Highlight 1: Leading batter.
+function generateHighlights({ topBatters, bestBowlers, recentSummary, scorecard }) {
   const leadingBatter = topBatters[0];
 
-  if (leadingBatter) {
-    highlights.push(
-      `${leadingBatter.name} leads the batting performance with ${leadingBatter.runs} runs from ${leadingBatter.balls} balls.`
-    );
-  } else {
-    highlights.push(
-      "No batting performance has been recorded in this innings yet."
-    );
-  }
+  const batterHighlight = leadingBatter
+    ? `${leadingBatter.name} leads the batting with ${leadingBatter.runs} runs from ${leadingBatter.balls} balls.`
+    : "No batting performance has been recorded yet.";
 
-  // Highlight 2: Leading bowler.
-  const leadingBowler = [...bestBowlers].sort((a, b) => {
-    if (b.wickets !== a.wickets) {
-      return b.wickets - a.wickets;
-    }
+  const leadingBowler = [...bestBowlers].sort(
+    (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded
+  )[0];
 
-    return a.runsConceded - b.runsConceded;
-  })[0];
+  const bowlerHighlight = leadingBowler
+    ? `${leadingBowler.name} leads the bowling with ${leadingBowler.wickets} wickets and ${leadingBowler.runsConceded} runs conceded.`
+    : "No bowling figures have been recorded yet.";
 
-  if (leadingBowler) {
-    highlights.push(
-      `${leadingBowler.name} leads the bowling figures with ${leadingBowler.wickets} wickets and ${leadingBowler.runsConceded} runs conceded.`
-    );
-  } else {
-    highlights.push(
-      "No bowling figures have been recorded in this innings yet."
-    );
-  }
+  const recentHighlight = recentSummary.deliveries
+    ? `${scorecard.battingTeam} scored ${recentSummary.runs} runs in the last ${recentSummary.deliveries} deliveries, including ${recentSummary.boundaries} boundaries and ${recentSummary.wickets} wickets.`
+    : "No recent delivery data is available.";
 
-  // Highlight 3: Recent delivery performance.
-  const team = scorecard.battingTeam;
-
-  if (recentSummary.deliveries > 0) {
-    highlights.push(
-      `${team} scored ${recentSummary.runs} runs in the final ${recentSummary.deliveries} deliveries, including ${recentSummary.boundaries} boundaries and ${recentSummary.wickets} wickets.`
-    );
-  } else {
-    highlights.push(
-      "No recent delivery data is available for this innings."
-    );
-  }
-
-  return highlights;
+  return [batterHighlight, bowlerHighlight, recentHighlight];
 }
 
-export async function generateMatchAnalysis(
-  scorecard,
-  recentBalls = [],
-  matchContext = {}
-) {
-  const startedAt = Date.now();
-
-  // Batting performance.
+export async function generateMatchAnalysis(scorecard, recentBalls = [], matchContext = {}) {
   const topBatters = (scorecard.batting || [])
-    .filter((player) => player.balls > 0)
-    .sort((a, b) => b.runs - a.runs)
+    .filter((p) => p.balls > 0)
+    .sort((a, b) => b.runs - a.runs || b.strikeRate - a.strikeRate)
     .slice(0, 3)
-    .map((player) => ({
-      name: player.player.name,
-      runs: player.runs,
-      balls: player.balls,
-      fours: player.fours,
-      sixes: player.sixes,
-      strikeRate: player.strikeRate
+    .map((p) => ({
+      name: p.player.name,
+      runs: p.runs,
+      balls: p.balls,
+      strikeRate: p.strikeRate
     }));
 
-  // Bowling performance.
   const bestBowlers = (scorecard.bowling || [])
-    .filter((player) => player.legalBalls > 0)
-    .sort((a, b) => a.economy - b.economy)
+    .filter((p) => p.legalBalls > 0)
+    .sort((a, b) => b.wickets - a.wickets || a.economy - b.economy)
     .slice(0, 3)
-    .map((player) => ({
-      name: player.player.name,
-      wickets: player.wickets,
-      overs: player.overs,
-      economy: player.economy,
-      runsConceded: player.runsConceded
+    .map((p) => ({
+      name: p.player.name,
+      wickets: p.wickets,
+      overs: p.overs,
+      economy: p.economy,
+      runsConceded: p.runsConceded
     }));
 
-  // Latest six deliveries from the selected innings.
   const recent = recentBalls.slice(-6);
 
   const recentSummary = {
     deliveries: recent.length,
     runs: recent.reduce(
-      (total, ball) =>
-        total +
-        (ball.batterRuns ?? ball.runs ?? 0) +
-        (ball.extras || 0),
-      0
+      (sum, b) => sum + (b.batterRuns ?? b.runs ?? 0) + (b.extras || 0), 0
     ),
-    wickets: recent.filter((ball) => ball.isWicket).length,
-    boundaries: recent.filter((ball) => {
-      const runs = ball.batterRuns ?? ball.runs ?? 0;
-      return runs === 4 || runs === 6;
-    }).length,
-    dotBalls: recent.filter((ball) => {
-      const runs = ball.batterRuns ?? ball.runs ?? 0;
-      return runs === 0 && (ball.extras || 0) === 0;
-    }).length,
-    legalBalls: recent.filter((ball) => ball.isLegal !== false).length
+    wickets: recent.filter((b) => b.isWicket).length,
+    boundaries: recent.filter((b) => [4, 6].includes(b.batterRuns ?? b.runs)).length,
+    dotBalls: recent.filter(
+      (b) => (b.batterRuns ?? b.runs ?? 0) === 0 && (b.extras || 0) === 0
+    ).length
   };
 
-  const isMatchComplete =
-    matchContext.status === "MATCH_COMPLETE";
+  const team = scorecard.battingTeam;
+  const completed = matchContext.status === "MATCH_COMPLETE";
 
-  // Match data supplied to OpenAI.
-  const matchData = {
-    matchStatus: matchContext.status || "UNKNOWN",
-    result: matchContext.result || null,
-    firstInningsRuns: matchContext.firstInningsRuns ?? null,
-    innings: scorecard.innings,
-    battingTeam: scorecard.battingTeam,
-    score: `${scorecard.totalRuns}/${scorecard.totalWickets}`,
-    overs: scorecard.overs,
-    runRate: scorecard.runRate,
-    wicketsRemaining: 10 - scorecard.totalWickets,
-    topBatters,
-    bestBowlers,
-    recentSummary
-  };
+  const matchSituation = completed
+    ? `Match completed. ${matchContext.result?.summary || `${team} finished on ${scorecard.totalRuns}/${scorecard.totalWickets} in ${scorecard.overs} overs`}.`
+    : `${team} are ${scorecard.totalRuns}/${scorecard.totalWickets} after ${scorecard.overs} overs, with ${Math.max(0, 10 - scorecard.totalWickets)} wickets remaining and a run rate of ${Number(scorecard.runRate || 0).toFixed(2)} runs per over.`;
 
-  try {
-    if (!openai) {
-      throw new Error("OpenAI client is not configured.");
+  let battingAnalysis = "No batter has faced a delivery in this innings yet.";
+
+  if (topBatters.length) {
+    const leader = topBatters[0];
+    battingAnalysis = `${leader.name} leads the batting with ${leader.runs} runs from ${leader.balls} balls at a strike rate of ${leader.strikeRate}.`;
+
+    if (topBatters.length > 1) {
+      const next = topBatters[1];
+      battingAnalysis += ` ${next.name} follows with ${next.runs} runs from ${next.balls} balls.`;
     }
+  }
 
-    const completion = await openai.chat.completions.create(
-      {
-        model: AI_MODEL,
-        temperature: 0.1,
-        max_tokens: 400,
-        response_format: {
-          type: "json_object"
-        },
-        messages: [
-          {
-            role: "system",
-            content: `
-You are an expert cricket match analyst.
+  let bowlingAnalysis = "No bowling figures are available yet.";
 
-Return ONLY valid JSON with exactly these four string fields:
-{
-  "matchSituation": "...",
-  "battingAnalysis": "...",
-  "bowlingAnalysis": "...",
-  "momentum": "..."
-}
+  if (bestBowlers.length) {
+    const leader = bestBowlers[0];
+    bowlingAnalysis = `${leader.name} has the leading figures with ${leader.wickets} wickets for ${leader.runsConceded} runs in ${leader.overs} overs, at an economy of ${leader.economy}.`;
+  }
 
-Rules:
+  const momentum = recentSummary.deliveries
+    ? `${team} scored ${recentSummary.runs} runs in the last ${recentSummary.deliveries} deliveries, with ${recentSummary.wickets} wickets, ${recentSummary.boundaries} boundaries and ${recentSummary.dotBalls} dot balls.`
+    : "There is not enough recent delivery data to describe the innings yet.";
 
-1. matchSituation:
-Explain the supplied score, wickets remaining and run rate.
-If MATCH_COMPLETE, describe the match as completed.
-
-2. battingAnalysis:
-Compare supplied batters using runs, balls and strike rates.
-
-3. bowlingAnalysis:
-Compare supplied bowlers using wickets, overs and economy.
-
-4. momentum:
-Use ONLY recentSummary.
-Describe recent runs, wickets, boundaries and dot balls.
-Use the supplied batting team name.
-If complete, describe deliveries as historical events.
-
-STRICT RULES:
-- Use only supplied statistics.
-- Never invent players, statistics, partnerships or events.
-- Do not assume who is currently batting.
-- Do not predict the winner.
-- Do not claim momentum is increasing without evidence.
-- Each field must contain one concise sentence.
-- All four fields are mandatory.
-- Return valid JSON only, without Markdown.
-            `.trim()
-          },
-          {
-            role: "user",
-            content: JSON.stringify(matchData)
-          }
-        ]
-      },
-      {
-        timeout: 30000
-      }
-    );
-
-    const rawContent =
-      completion.choices?.[0]?.message?.content || "";
-
-    if (!rawContent.trim()) {
-      throw new Error("OpenAI returned an empty response.");
-    }
-
-    let analysis;
-
-    try {
-      analysis = JSON.parse(rawContent);
-    } catch {
-      console.error("Invalid or incomplete OpenAI JSON:", rawContent);
-
-      throw new Error(
-        "AI returned incomplete analysis. Please retry."
-      );
-    }
-
-    const requiredFields = [
-      "matchSituation",
-      "battingAnalysis",
-      "bowlingAnalysis",
-      "momentum"
-    ];
-
-    for (const field of requiredFields) {
-      if (
-        typeof analysis[field] !== "string" ||
-        !analysis[field].trim()
-      ) {
-        throw new Error(`Invalid AI analysis field: ${field}`);
-      }
-    }
-
-    // Use the authoritative backend result for completed matches.
-    if (isMatchComplete && matchContext.result?.summary) {
-      analysis.matchSituation =
-        `Match completed. ${matchContext.result.summary}. ` +
-        `${scorecard.battingTeam} finished on ` +
-        `${scorecard.totalRuns}/${scorecard.totalWickets} ` +
-        `in ${scorecard.overs} overs.`;
-    }
-
-    // Generate momentum directly from backend statistics.
-    const team = scorecard.battingTeam;
-
-    analysis.momentum =
-      `${team} scored ${recentSummary.runs} runs in its last ` +
-      `${recentSummary.deliveries} deliveries, with ` +
-      `${recentSummary.wickets} wickets lost, ` +
-      `${recentSummary.boundaries} boundaries and ` +
-      `${recentSummary.dotBalls} dot balls.`;
-
-    // Generate exactly three highlights from verified statistics.
-    analysis.highlights = generateHighlights({
+  return {
+    matchSituation,
+    battingAnalysis,
+    bowlingAnalysis,
+    momentum,
+    highlights: generateHighlights({
       topBatters,
       bestBowlers,
       recentSummary,
       scorecard
-    });
-
-    console.log(
-      `AI match analysis generated in ${Date.now() - startedAt}ms`
-    );
-
-    return analysis;
-
-  } catch (error) {
-    console.error("Match analysis failed:", error.message);
-    throw error;
-  }
+    }),
+    analysisType: "statistical"
+  };
 }

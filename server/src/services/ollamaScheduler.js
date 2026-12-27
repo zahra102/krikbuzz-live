@@ -1,5 +1,8 @@
-const OLLAMA_URL = "http://127.0.0.1:11434/api/chat";
-const AI_MODEL = "llama3.2:3b";
+
+import { openai, AI_MODEL } from "../config/openai.js";
+
+const OLLAMA_URL = process.env.OLLAMA_URL || "http://127.0.0.1:11434/api/chat";
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "llama3.2:3b";
 
 let activeRequest = false;
 let pendingAskMatch = null;
@@ -7,6 +10,36 @@ let pendingInsight = null;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function executeOpenAI(payload, timeoutMs) {
+  if (!openai) {
+    throw new Error("OPENAI_API_KEY is not configured.");
+  }
+
+  const messages = payload.messages || [];
+  const options = payload.options || {};
+
+  const completion = await openai.chat.completions.create(
+    {
+      model: AI_MODEL,
+      messages,
+      temperature: options.temperature ?? 0.2,
+      max_tokens: options.num_predict ?? 180,
+      ...(payload.format === "json"
+        ? { response_format: { type: "json_object" } }
+        : {})
+    },
+    {
+      timeout: timeoutMs
+    }
+  );
+
+  return {
+    message: {
+      content: completion.choices?.[0]?.message?.content || ""
+    }
+  };
 }
 
 async function executeOllama(payload, timeoutMs) {
@@ -24,7 +57,7 @@ async function executeOllama(payload, timeoutMs) {
       },
       signal: controller.signal,
       body: JSON.stringify({
-        model: AI_MODEL,
+        model: OLLAMA_MODEL,
         stream: false,
         keep_alive: "30m",
         ...payload
@@ -39,6 +72,16 @@ async function executeOllama(payload, timeoutMs) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function executeAI(payload, timeoutMs) {
+  // Prefer OpenAI whenever an API key is configured.
+  if (openai) {
+    return executeOpenAI(payload, timeoutMs);
+  }
+
+  // Keep Ollama available for local development.
+  return executeOllama(payload, timeoutMs);
 }
 
 async function processQueue() {
@@ -59,7 +102,7 @@ async function processQueue() {
       }
 
       try {
-        const result = await executeOllama(
+        const result = await executeAI(
           task.payload,
           task.timeoutMs
         );

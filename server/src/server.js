@@ -1,4 +1,4 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
@@ -220,7 +220,8 @@ wss.on("connection", async (socket, request) => {
     }
 
     // ======================================
-    // COMPLETE REPLAY
+    // ======================================
+    // COMPLETE REPLAY WITHOUT DROPPING UPDATES
     // ======================================
 
     if (connectionCycle !== getMatchCycle(matchId)) {
@@ -228,10 +229,39 @@ wss.on("connection", async (socket, request) => {
       return;
     }
 
-    socket.pendingBalls = [];
-    socket.pendingAICommentary = [];
-    socket.pendingAIBallInsights = [];
+    // Drain balls that arrived during the database request.
+    const finalPendingBalls = socket.pendingBalls
+      .splice(0)
+      .sort((a, b) => a.seq - b.seq);
 
+    for (const message of finalPendingBalls) {
+      if (message.seq > lastSentSequence) {
+        sendMessage(socket, message);
+        lastSentSequence = message.seq;
+      }
+    }
+
+    // Drain commentary that arrived during the database request.
+    const finalPendingCommentary = socket.pendingAICommentary.splice(0);
+
+    for (const message of finalPendingCommentary) {
+      if (!commentaryBySequence.has(message.seq)) {
+        sendMessage(socket, message);
+        commentaryBySequence.set(message.seq, message);
+      }
+    }
+
+    // Drain any remaining AI insights.
+    const finalPendingInsights = socket.pendingAIBallInsights.splice(0);
+
+    for (const message of finalPendingInsights) {
+      if (!insightBySequence.has(message.seq)) {
+        sendMessage(socket, message);
+        insightBySequence.set(message.seq, message);
+      }
+    }
+
+    // No await occurs between the final drain and this change.
     socket.isReplaying = false;
 
     sendMessage(socket, {

@@ -1,6 +1,4 @@
-
-const OLLAMA_URL = "http://127.0.0.1:11434/api/chat";
-const AI_MODEL = "llama3.2:3b";
+import { openai, AI_MODEL } from "../config/openai.js";
 
 function generateHighlights({
   topBatters,
@@ -119,7 +117,7 @@ export async function generateMatchAnalysis(
   const isMatchComplete =
     matchContext.status === "MATCH_COMPLETE";
 
-  // Match data supplied to Ollama.
+  // Match data supplied to OpenAI.
   const matchData = {
     matchStatus: matchContext.status || "UNKNOWN",
     result: matchContext.result || null,
@@ -136,16 +134,18 @@ export async function generateMatchAnalysis(
   };
 
   try {
-    const response = await fetch(OLLAMA_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
+    if (!openai) {
+      throw new Error("OpenAI client is not configured.");
+    }
+
+    const completion = await openai.chat.completions.create(
+      {
         model: AI_MODEL,
-        stream: false,
-        keep_alive: "30m",
-        format: "json",
+        temperature: 0.1,
+        max_tokens: 400,
+        response_format: {
+          type: "json_object"
+        },
         messages: [
           {
             role: "system",
@@ -193,24 +193,18 @@ STRICT RULES:
             role: "user",
             content: JSON.stringify(matchData)
           }
-        ],
-        options: {
-          temperature: 0.1,
-          num_ctx: 2048,
-          num_predict: 400
-        }
-      })
-    });
+        ]
+      },
+      {
+        timeout: 30000
+      }
+    );
 
-    if (!response.ok) {
-      throw new Error(`Ollama returned HTTP ${response.status}`);
-    }
-
-    const result = await response.json();
-    const rawContent = result.message?.content || "";
+    const rawContent =
+      completion.choices?.[0]?.message?.content || "";
 
     if (!rawContent.trim()) {
-      throw new Error("Ollama returned an empty response.");
+      throw new Error("OpenAI returned an empty response.");
     }
 
     let analysis;
@@ -218,8 +212,7 @@ STRICT RULES:
     try {
       analysis = JSON.parse(rawContent);
     } catch {
-      console.error("Invalid or incomplete Ollama JSON:", rawContent);
-      console.error("Ollama finish reason:", result.done_reason);
+      console.error("Invalid or incomplete OpenAI JSON:", rawContent);
 
       throw new Error(
         "AI returned incomplete analysis. Please retry."

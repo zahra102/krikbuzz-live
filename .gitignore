@@ -17,3 +17,8 @@ backups/
 # Secrets and certificates
 *.pem
 *.key
+
+# Local source backups - do not commit
+*.bak
+*.backup
+*-backup.*

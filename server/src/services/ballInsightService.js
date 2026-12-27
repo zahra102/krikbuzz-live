@@ -1,4 +1,47 @@
-import { requestOllamaInsight } from "./ollamaScheduler.js";
+﻿function createInsight(ball, ballData) {
+  const {
+    batter,
+    bowler,
+    batterRuns,
+    extras,
+    totalRuns,
+    isWicket,
+    dismissalType,
+    extraType,
+    currentScore,
+    overs
+  } = ballData;
+
+  if (isWicket) {
+    return `${batter} has been dismissed by ${bowler}${dismissalType ? ` (${dismissalType.toLowerCase().replace(/_/g, " ")})` : ""}. The batting side is now ${currentScore} after ${overs} overs.`;
+  }
+
+  if (batterRuns === 6) {
+    return `${batter} hits a six off ${bowler}, adding six runs to the total. The score moves to ${currentScore}.`;
+  }
+
+  if (batterRuns === 4) {
+    return `${batter} finds the boundary against ${bowler} for four runs. The score is now ${currentScore}.`;
+  }
+
+  if (extraType === "wide") {
+    return `${bowler} concedes ${extras} wide run(s). The batting side receives an extra without a legal delivery.`;
+  }
+
+  if (extraType === "no-ball") {
+    return `${bowler} concedes a no-ball, adding ${extras} extra run(s) to the total.`;
+  }
+
+  if (totalRuns === 0) {
+    return `${bowler} keeps ${batter} scoreless on this delivery, with no runs added.`;
+  }
+
+  if (extras > 0) {
+    return `${totalRuns} run(s) are added against ${bowler}, including ${extras} extra(s). The score is now ${currentScore}.`;
+  }
+
+  return `${batter} takes ${batterRuns} run(s) against ${bowler}. The total moves to ${currentScore}.`;
+}
 
 export async function generateBallInsight(ball, score) {
   const batter = ball.striker?.name || "The batter";
@@ -26,79 +69,16 @@ export async function generateBallInsight(ball, score) {
     runRate: score.runRate
   };
 
-  const prompt = `
-You are an expert cricket analyst writing ball-by-ball insights
-for a professional live cricket application.
-
-Analyse the supplied delivery and match situation.
-
-Return ONLY JSON:
-{
-  "insight": "One or two concise sentences explaining the significance of this delivery."
-}
-
-Rules:
-- Use only the supplied match information.
-- Explain the impact on batting, bowling or scoring pressure.
-- For a wicket, explain its impact on the batting side.
-- For a boundary, explain its scoring significance.
-- For a dot ball, explain its possible impact on pressure.
-- For extras, accurately explain the additional runs.
-- Do not invent partnerships, player statistics or events.
-- Do not predict the match winner.
-- Do not repeat the factual commentary word for word.
-- Do not claim momentum has shifted without evidence.
-- Return valid JSON only.
-`;
-
   try {
-    const result = await requestOllamaInsight({
-      format: "json",
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a precise cricket analyst. Never invent match events or statistics."
-        },
-        {
-          role: "user",
-          content: `${prompt}\n\nDelivery data:\n${JSON.stringify(ballData)}`
-        }
-      ],
-      options: {
-        temperature: 0.2,
-        num_ctx: 2048,
-        num_predict: 120
-      }
-    });
-
-    // A null result means a newer delivery replaced this pending insight.
-    if (!result) return null;
-
-    const content = result.message?.content;
-
-    if (!content) {
-      throw new Error("Ollama returned an empty response.");
-    }
-
-    const parsed = JSON.parse(content);
-
-    if (
-      typeof parsed.insight !== "string" ||
-      !parsed.insight.trim()
-    ) {
-      throw new Error("Invalid AI insight response.");
-    }
-
     return {
       ballSeq: ball.seq,
       innings: ball.innings,
-      insight: parsed.insight.trim(),
+      insight: createInsight(ball, ballData),
       generatedAt: new Date().toISOString()
     };
   } catch (error) {
     console.error(
-      `AI insight failed for ball ${ball.seq}:`,
+      `Ball insight generation failed for delivery ${ball.seq}:`,
       error.message
     );
 

@@ -47,6 +47,7 @@ async function apiRequest(path) {
 }
 
 function App() {
+  const lastReceivedSeqRef = useRef(0);
   const [score, setScore] = useState(initialScore);
   const [deliveries, setDeliveries] = useState([]);
   const [aiCommentary, setAiCommentary] = useState({});
@@ -274,7 +275,7 @@ function App() {
     function connect() {
       if (stopped) return;
 
-      socket = new WebSocket(`${WS_URL}?matchId=${MATCH_ID}&since=0`);
+      socket = new WebSocket(`${WS_URL}?matchId=${MATCH_ID}&since=${lastReceivedSeqRef.current}`);
 
       socket.onopen = () => setConnection("Connected");
 
@@ -319,6 +320,7 @@ function App() {
           }
           if (message.type === "match_reset") {
             console.log("New demo match started.");
+            lastReceivedSeqRef.current = 0;
 
             setScore({
               ...initialScore,
@@ -413,6 +415,7 @@ function App() {
           }
 
           if (message.type !== "ball") return;
+          lastReceivedSeqRef.current = Math.max(lastReceivedSeqRef.current, Number(message.seq) || 0);
 
           setDeliveries((previous) => {
             if (previous.some((item) => item.seq === message.seq)) {

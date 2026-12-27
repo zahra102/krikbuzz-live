@@ -3,8 +3,8 @@ services:
     name: krikbuzz-api
     runtime: node
     rootDir: .
-    buildCommand: npm install && npm run db:generate -w server
-    startCommand: npm run start -w server
+    buildCommand: npm install --include=dev && npm run db:generate -w server
+    startCommand: npx prisma migrate deploy --schema=server/prisma/schema.prisma && npm run start -w server
     envVars:
       - key: NODE_ENV
         value: production
